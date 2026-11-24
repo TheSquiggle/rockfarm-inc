@@ -1,0 +1,10 @@
+[gd_scene load_steps=2 format=3]
+
+[sub_resource type="SphereMesh" id="SphereMesh_ore"]
+radius = 0.16
+height = 0.24
+radial_segments = 6
+rings = 3
+
+[node name="BeltItem" type="MeshInstance3D"]
+mesh = SubResource("SphereMesh_ore")

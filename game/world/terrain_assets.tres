@@ -1,0 +1,90 @@
+[gd_resource type="Terrain3DAssets" format=3 uid="uid://cmamosgw863h8"]
+
+[ext_resource type="Texture2D" uid="uid://ccvcrrxm240y6" path="res://game/textures/ground037_alb_ht.png" id="1_dust_alb"]
+[ext_resource type="Texture2D" uid="uid://r7rk3b20cpnc" path="res://game/textures/ground037_nrm_rgh.png" id="2_dust_nrm"]
+[ext_resource type="Texture2D" uid="uid://dajdx34i48msf" path="res://game/textures/rock023_alb_ht.png" id="3_rock_alb"]
+[ext_resource type="Texture2D" uid="uid://dxwjcfys0gsv" path="res://game/textures/rock023_nrm_rgh.png" id="4_rock_nrm"]
+[ext_resource type="PackedScene" path="res://game/world/flora/spikegrass.tscn" id="5_spike"]
+[ext_resource type="PackedScene" path="res://game/world/flora/bulb.tscn" id="6_bulb"]
+[ext_resource type="PackedScene" path="res://game/world/flora/goblet.tscn" id="7_goblet"]
+[ext_resource type="PackedScene" path="res://game/world/flora/crystal.tscn" id="8_crystal"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_vkyoo"]
+transparency = 4
+cull_mode = 2
+vertex_color_use_as_albedo = true
+backlight_enabled = true
+backlight = Color(0.5, 0.5, 0.5, 1)
+distance_fade_mode = 1
+distance_fade_min_distance = 128.0
+distance_fade_max_distance = 96.0
+metadata/terrain3d_generated_material = true
+
+[sub_resource type="Terrain3DMeshAsset" id="Terrain3DMeshAsset_v0x4e"]
+enabled = false
+generated_type = 1
+height_offset = 0.5
+density = 10.0
+material_override = SubResource("StandardMaterial3D_vkyoo")
+last_lod = 0
+last_shadow_lod = 0
+lod0_range = 128.0
+
+[sub_resource type="Terrain3DMeshAsset" id="Terrain3DMeshAsset_spike"]
+name = "Spikegrass"
+id = 1
+scene_file = ExtResource("5_spike")
+density = 10.0
+cast_shadows = 0
+last_lod = 0
+last_shadow_lod = 0
+lod0_range = 90.0
+
+[sub_resource type="Terrain3DMeshAsset" id="Terrain3DMeshAsset_bulb"]
+name = "Glow bulb"
+id = 2
+scene_file = ExtResource("6_bulb")
+density = 10.0
+cast_shadows = 0
+last_lod = 0
+last_shadow_lod = 0
+lod0_range = 140.0
+
+[sub_resource type="Terrain3DMeshAsset" id="Terrain3DMeshAsset_goblet"]
+name = "Goblet tree"
+id = 3
+scene_file = ExtResource("7_goblet")
+density = 0.41733
+last_lod = 0
+last_shadow_lod = 0
+lod0_range = 700.0
+
+[sub_resource type="Terrain3DMeshAsset" id="Terrain3DMeshAsset_crystal"]
+name = "Crystal"
+id = 4
+scene_file = ExtResource("8_crystal")
+density = 10.0
+last_lod = 0
+last_shadow_lod = 0
+lod0_range = 900.0
+
+[sub_resource type="Terrain3DTextureAsset" id="Terrain3DTextureAsset_dust"]
+name = "Alien dust"
+albedo_color = Color(1, 0.58, 0.42, 1)
+albedo_texture = ExtResource("1_dust_alb")
+normal_texture = ExtResource("2_dust_nrm")
+uv_scale = 0.12
+detiling_rotation = 0.15
+
+[sub_resource type="Terrain3DTextureAsset" id="Terrain3DTextureAsset_rock"]
+name = "Cliff rock"
+id = 1
+albedo_color = Color(0.82, 0.72, 0.86, 1)
+albedo_texture = ExtResource("3_rock_alb")
+normal_texture = ExtResource("4_rock_nrm")
+uv_scale = 0.06
+detiling_rotation = 0.1
+
+[resource]
+mesh_list = Array[Terrain3DMeshAsset]([SubResource("Terrain3DMeshAsset_v0x4e"), SubResource("Terrain3DMeshAsset_spike"), SubResource("Terrain3DMeshAsset_bulb"), SubResource("Terrain3DMeshAsset_goblet"), SubResource("Terrain3DMeshAsset_crystal")])
+texture_list = Array[Terrain3DTextureAsset]([SubResource("Terrain3DTextureAsset_dust"), SubResource("Terrain3DTextureAsset_rock")])

@@ -1,0 +1,16 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Material" path="res://game/materials/flora_goblet.tres" id="1_mat"]
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_goblet"]
+top_radius = 1.4
+bottom_radius = 0.16
+height = 3.2
+radial_segments = 9
+rings = 2
+material = ExtResource("1_mat")
+
+[node name="Goblet" type="Node3D"]
+
+[node name="LOD0" type="MeshInstance3D" parent="."]
+mesh = SubResource("CylinderMesh_goblet")

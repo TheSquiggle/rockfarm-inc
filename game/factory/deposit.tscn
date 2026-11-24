@@ -1,0 +1,55 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Material" path="res://game/materials/deposit_base.tres" id="1_base"]
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_base"]
+top_radius = 1.1
+bottom_radius = 1.3
+height = 0.15
+radial_segments = 10
+
+[sub_resource type="PrismMesh" id="PrismMesh_crystal"]
+size = Vector3(0.45, 0.9, 0.45)
+
+[sub_resource type="PrismMesh" id="PrismMesh_crystal_small"]
+size = Vector3(0.3, 0.55, 0.3)
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_dep"]
+height = 1.0
+radius = 1.15
+
+[node name="Deposit" type="Node3D" groups=["interactable"]]
+metadata/kind = "deposit"
+metadata/radius = 1.2
+
+[node name="Base" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.075, 0)
+mesh = SubResource("CylinderMesh_base")
+surface_material_override/0 = ExtResource("1_base")
+
+[node name="Crystal1" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.97, -0.24, 0, 0.24, 0.97, 0, 0, 0, 1, -0.35, 0.55, 0.1)
+mesh = SubResource("PrismMesh_crystal")
+
+[node name="Crystal2" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.97, 0.24, 0, -0.24, 0.97, 0, 0, 0, 1, 0.4, 0.42, -0.2)
+mesh = SubResource("PrismMesh_crystal_small")
+
+[node name="Crystal3" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.97, 0.24, 0, -0.24, 0.97, 0.05, 0.42, 0.5)
+mesh = SubResource("PrismMesh_crystal_small")
+
+[node name="Label" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+pixel_size = 0.006
+billboard = 1
+text = "DEPOSIT"
+font_size = 36
+outline_size = 10
+
+[node name="Body" type="StaticBody3D" parent="."]
+collision_layer = 2
+
+[node name="Shape" type="CollisionShape3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+shape = SubResource("CylinderShape3D_dep")

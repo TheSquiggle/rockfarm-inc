@@ -1,0 +1,43 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Material" path="res://game/materials/machine_dark.tres" id="1_dark"]
+[ext_resource type="Material" path="res://game/materials/beacon.tres" id="2_glow"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_log"]
+size = Vector3(0.6, 1.4, 0.4)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_post"]
+top_radius = 0.05
+bottom_radius = 0.08
+height = 1.1
+radial_segments = 6
+
+[sub_resource type="BoxMesh" id="BoxMesh_tablet"]
+size = Vector3(0.5, 0.34, 0.05)
+
+[node name="SurveyLog" type="StaticBody3D" groups=["interactable"]]
+collision_layer = 2
+metadata/kind = "log"
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 0)
+shape = SubResource("BoxShape3D_log")
+
+[node name="Post" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 0)
+mesh = SubResource("CylinderMesh_post")
+surface_material_override/0 = ExtResource("1_dark")
+
+[node name="Tablet" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.87, -0.5, 0, 0.5, 0.87, 0, 1.18, 0.05)
+mesh = SubResource("BoxMesh_tablet")
+surface_material_override/0 = ExtResource("2_glow")
+
+[node name="Label" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, 0)
+pixel_size = 0.004
+billboard = 1
+modulate = Color(0.6, 1, 0.9, 1)
+text = "SURVEY LOG"
+font_size = 32
+outline_size = 8

@@ -1,5 +1,5 @@
 extends CanvasLayer
-## Rockfarm Inc. HUD and screens. Prototype UI: plain Godot default controls, no custom styling.
+## Rockfarm Inc. HUD and screens. Prototype UI: plain Godot default controls with no custom styling.
 
 var game
 
@@ -87,7 +87,7 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _modal.visible and event.is_action_pressed("ui_cancel") and _mode in ["ship", "shop", "help"]:
+	if _modal.visible and event.is_action_pressed("ui_cancel") and _mode in ["ship", "shop", "help", "log"]:
 		close_modal()
 		get_viewport().set_input_as_handled()
 
@@ -97,13 +97,16 @@ func _input(event: InputEvent) -> void:
 func refresh() -> void:
 	if _modal.visible:
 		_fit_modal(false)
-	_stats.text = "Food %d   Water %d   Health %d\nCredits: %d   Backpack: %.0f/%.0f lb   Pickaxe: Mk %s%s\n[1] Rations %d  [2] Water %d  [3] Enhydro %d  [4] First aid %d" % [
+	var kits := "\nSurvey logs: %d/%d" % [game.logs_read.size(), game.LOGS.size()]
+	if game.miner_kits > 0 or game.belt_kits > 0:
+		kits += "   Kits: Auto-Miner %d   Conveyor %d" % [game.miner_kits, game.belt_kits]
+	_stats.text = "Level %d   %s\nFood %d   Water %d   Health %d\nCredits: %d   Backpack: %.0f/%.0f lb   Pickaxe: Mk %s%s\n[1] Rations %d  [2] Water %d  [3] Enhydro %d  [4] First aid %d%s" % [
+		game.level, game.xp_text(),
 		game.food, game.water, game.health,
 		game.credits, game.pack_weight(), game.pack_capacity(),
 		["I", "II", "III"][game.pick_level - 1], "  (boots)" if game.has_boots else "",
-		game.rations, game.waters, int(game.pack.get("enhydro", 0)), game.medkits]
-	var L: Dictionary = game.LEVELS[game.level]
-	var g := "%s\nGoal: %s\n[H] Help" % [L.title, game.level_goal_text()]
+		game.rations, game.waters, int(game.pack.get("enhydro", 0)), game.medkits, kits]
+	var g := "Kepler-Rho IV, Field Site 7\n%s\n%s\n[H] Help" % [game.nav_text(), game.level_goal_text()]
 	if not game.orders.is_empty():
 		g += "\nDrop pod on the way"
 	elif not game.pod_contents.is_empty():
@@ -171,9 +174,8 @@ func _rebuild() -> void:
 	match _mode:
 		"welcome": _build_welcome()
 		"help": _build_help()
-		"level_intro": _build_level_intro()
-		"level_done": _build_level_done()
 		"win": _build_win()
+		"log": _build_log()
 		"ship": _build_ship()
 		"shop": _build_shop()
 	_fit_modal()
@@ -193,60 +195,57 @@ func _fit_modal(reset_scroll := true) -> void:
 		_scroll.scroll_vertical = 0
 
 
-const CONTROLS := "WASD: walk   Mouse: look (scroll to zoom)   Space: jump   Shift: run\nLeft click or F: swing pickaxe   E: use crate, terminal or drop pod\n1: eat   2: drink   3: crack and drink an Enhydro Geode   4: first aid\nH: help   Esc: free the mouse"
+const CONTROLS := "WASD: walk   Mouse: look (scroll to zoom)   Space: jump   Shift: run\nLook at things to use them. Left click or F: swing pickaxe   E: use / read\nQ (at a miner): run a conveyor to the crate\n1: eat   2: drink   3: crack and drink an Enhydro Geode   4: first aid\nH: help   Esc: free the mouse"
 
 
 func _build_welcome() -> void:
 	_title("Rockfarm Inc.")
-	_text("From HR: Our survey team found Rockfarmite, a glowing blue stone that's worth a lot of money. You're going to dig it up. Send us rocks and we'll send you food, water and better tools.")
+	_text("From HR: Our survey team found Rockfarmite, a glowing blue stone that's worth a lot of money, here at Field Site 7 on Kepler-Rho IV. The planet is huge and the best ore is far from camp, so follow the green beacons. Someone was here before you, too: look for the survey logs they left. You're going to dig it up. Send us rocks and we'll send you food, water and better equipment. Do well and we'll trust you with machines.")
 	_text("How it works:\n" +
 		"1. Hit rocks with your pickaxe until they break. They go in your backpack.\n" +
 		"2. Load rocks into the OUTBOUND crate and ship them for credits. A crate holds 50 lb. No yellow Sulfur (it burns) and no blue Enhydro Geodes (they leak). Crack Enhydros open with 3 and drink them instead.\n" +
 		"3. Buy things at the SUPPLY TERMINAL. They come down in a drop pod a few seconds later.\n" +
 		"4. Eat and drink. If you run out of either you lose health, and if you pass out you lose your backpack.\n" +
-		"5. Finish the goal (top right) to move on. There are 3 sites.")
+		"5. Mining and shipping earn XP. Each level unlocks more: better pickaxes, then Auto-Miners for the ore deposits around camp, conveyors that carry ore to the crate, and an Auto-Shipper. Reach Level 7 to get promoted.")
 	_text("Controls:\n" + CONTROLS)
 	_button("Clock in", _start_game)
 
 
 func _start_game() -> void:
 	game.sfx("click")
-	open_modal("level_intro")
+	close_modal()
 
 
 func _build_help() -> void:
-	var L: Dictionary = game.LEVELS[game.level]
 	_title("Help")
-	_text("%s\nGoal: %s" % [L.title, L.objective])
+	_text("Level %d (%s)\n%s" % [game.level, game.xp_text(), game.level_goal_text()])
+	_text("Unlocks:\n" + _unlock_list())
+	_text("Sites (follow the green beacons):\n" + game.sites_text())
+	_text("Automation: build an Auto-Miner on an ore deposit with E. It fills its own storage; walk up and press E to take the ore. Press Q at a miner to run a conveyor to the crate, and the ore loads itself. With the Auto-Shipper, full crates ship on their own.")
 	_text("Rocks: Stone 1 cr, Iron Ore 4 cr, Quartz 9 cr, Rockfarmite 35 cr (needs Mk II), Heartstone 60 cr (needs Mk III, 15 lb).\nSulfur and Enhydro Geodes can't be shipped. Dump the Sulfur and drink the Enhydros.")
 	_text("Controls:\n" + CONTROLS)
 	_button("Back", close_modal)
 
 
-func _build_level_intro() -> void:
-	var L: Dictionary = game.LEVELS[game.level]
-	_title("%s (%s)" % [L.title, L.site])
-	_text(L.story)
-	_text("Goal: " + L.objective)
-	_button("Start", close_modal)
+func _unlock_list() -> String:
+	var lines: Array[String] = []
+	for lv in range(2, game.MAX_LEVEL + 1):
+		lines.append("%s Level %d: %s" % ["[x]" if game.level >= lv else "[ ]", lv, game.UNLOCKS[lv]])
+	return "\n".join(lines)
 
 
-func _build_level_done() -> void:
-	var L: Dictionary = game.LEVELS[game.level]
-	_title("%s complete" % L.title)
-	_text("A helicopter is taking you to the next site. Your tools, supplies and backpack come with you.\nCredits: %d   Earned so far: %d" % [game.credits, game.total_earned])
-	_button("Next site", _go_next)
-
-
-func _go_next() -> void:
-	game.sfx("click")
-	game.next_level()
+func _build_log() -> void:
+	var entry: Dictionary = game.LOGS[game.reading_log]
+	_title("Survey log: %s" % entry.title)
+	_text(entry.text)
+	_text("Logs found: %d/%d" % [game.logs_read.size(), game.LOGS.size()])
+	_button("Close", close_modal)
 
 
 func _build_win() -> void:
-	_title("Internship complete")
-	_text("You found the Heartstones, where all the Rockfarmite comes from. You're now a Paid Intern. The pay is still mostly exposure.\nTotal earned: %d cr   Rockfarmite shipped: %d" % [game.total_earned, game.shipped_rockfarmite])
-	_button("Keep mining", close_modal)
+	_title("Promoted to Paid Intern")
+	_text("From the Board: You turned Field Site 7 into a working mine. Starting today you're a Paid Intern. The pay is still mostly exposure, but you get a name tag.\nTotal earned: %d cr   Rockfarmite shipped: %d   Miners running: %d" % [game.total_earned, game.shipped_rockfarmite, game.factory.miners.size()])
+	_button("Keep going", close_modal)
 	_button("Play again", game.restart)
 
 
@@ -294,11 +293,20 @@ func _build_shop() -> void:
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 12)
 	for item in game.shop_items():
-		grid.add_child(_plain(item.name))
-		grid.add_child(_plain(item.desc))
+		var locked: bool = game.level < int(item.level)
+		var name_l := _plain(item.name)
+		var desc_l := _plain(item.desc)
+		grid.add_child(name_l)
+		grid.add_child(desc_l)
 		grid.add_child(_plain("%d cr" % item.cost))
 		var it: Dictionary = item
-		_small_button(grid, "Order", _buy.bind(it)).disabled = game.credits < int(item.cost)
+		if locked:
+			name_l.modulate.a = 0.5
+			desc_l.modulate.a = 0.5
+			var b := _small_button(grid, "Level %d" % item.level, _buy.bind(it))
+			b.disabled = true
+		else:
+			_small_button(grid, "Order", _buy.bind(it)).disabled = game.credits < int(item.cost)
 	_box.add_child(grid)
 	if not game.orders.is_empty():
 		_text("On the way: " + ", ".join(game.orders.map(game.item_name)))

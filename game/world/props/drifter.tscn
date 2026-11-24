@@ -1,0 +1,43 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://game/world/props/drifter.gd" id="1_script"]
+[ext_resource type="Material" path="res://game/materials/drifter.tres" id="2_glow"]
+
+[sub_resource type="SphereMesh" id="SphereMesh_bell"]
+radius = 0.9
+height = 1.1
+radial_segments = 12
+rings = 6
+is_hemisphere = true
+material = ExtResource("2_glow")
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_tendril"]
+top_radius = 0.06
+bottom_radius = 0.015
+height = 2.2
+radial_segments = 5
+material = ExtResource("2_glow")
+
+[node name="Drifter" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="Body" type="Node3D" parent="."]
+
+[node name="Bell" type="MeshInstance3D" parent="Body"]
+cast_shadow = 0
+mesh = SubResource("SphereMesh_bell")
+
+[node name="Tendril1" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.35, -1.1, 0)
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_tendril")
+
+[node name="Tendril2" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.3, -1.25, 0.2)
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_tendril")
+
+[node name="Tendril3" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.0, -0.35)
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_tendril")

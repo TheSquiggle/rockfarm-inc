@@ -1,0 +1,9 @@
+rock023_alb_ht.png and rock023_nrm_rgh.png
+Source: ambientCG, Rock023 (https://ambientcg.com/view?id=Rock023)
+License: Creative Commons CC0 1.0 Universal (https://docs.ambientcg.com/license/)
+Packed by the Terrain3D demo project: albedo + height in alpha, normal + roughness in alpha.
+
+ground037_alb_ht.png and ground037_nrm_rgh.png
+Source: ambientCG, Ground037 (https://ambientcg.com/view?id=Ground037)
+License: Creative Commons CC0 1.0 Universal (https://docs.ambientcg.com/license/)
+Same packing as above. Tinted in-game to look like alien dust.

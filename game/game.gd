@@ -1,13 +1,48 @@
 extends Node3D
-## Rockfarm Inc. game manager (world, rules, levels). Loads its assets from files; nothing is generated at runtime.
+## Rockfarm Inc. game manager (world, rules, progression). The world is an
+## 8 km Terrain3D map of planet Kepler-Rho IV (game/world, made offline by
+## game/world/make_heightmap.py and tools/import_world.gd).
+## Loads its assets from files; nothing is generated at runtime.
 ##
-## You are an unpaid intern sent to remote dig sites where Rockfarm Inc. found
-## valuable stones. Mine rocks, pack them into the outbound cargo crate (which
-## must pass Rockfarm Air Cargo safety rules), and spend the credits on supplies
-## and upgrades that arrive by drop pod. Three levels, each with one objective.
+## You are an unpaid intern at Field Site 7 on Kepler-Rho IV, where Rockfarm Inc. found
+## Rockfarmite. Mine rocks, ship them in the outbound cargo crate (which must
+## pass Rockfarm Air Cargo safety rules), and spend credits on supplies and
+## equipment that arrive by drop pod. Mining and shipping earn XP. Each level
+## unlocks more of the operation, from better pickaxes to Auto-Miners,
+## conveyors and an Auto-Shipper. Reaching Level 7 gets you promoted (the win).
+## The best ore is at remote sites across the world, marked by beacons. Played in first person.
 
 const HudScript := preload("res://game/hud.gd")
+const FactoryScript := preload("res://game/factory.gd")
 const ROCK_SCENE := preload("res://game/rocks/rock.tscn")
+const BEACON_SCENE := preload("res://game/world/beacon.tscn")
+const SPIRE_SCENE := preload("res://game/world/props/rock_spire.tscn")
+const DRIFTER_SCENE := preload("res://game/world/props/drifter.tscn")
+const WRECK_SCENE := preload("res://game/world/props/wreck.tscn")
+const LOG_SCENE := preload("res://game/world/props/survey_log.tscn")
+const PLACEMENTS_FILE := "res://game/world/placements.json"
+const WIND_FILE := "res://game/audio/wind.wav"
+const LOG_XP := 25
+
+## Survey logs left by the last intern. pos = (x, z) from camp; wreck = a crashed wreck sits beside it.
+const LOGS := [
+	{"title": "Day one", "pos": Vector2(85, -60), "wreck": true,
+		"text": "Intern 0006 here. HR says the drop pod \"mostly\" lands on the pad. Mine landed over here, upside down. Note to whoever comes next: don't stand near the pad, and don't stand near here either."},
+	{"title": "The long canyon", "pos": Vector2(-1290, 60), "wreck": false,
+		"text": "I followed the canyon for an hour to find where it ends. It does not end. It just keeps being canyon. I did find a lot of Sulfur, which I'm not allowed to ship, so that was nice."},
+	{"title": "Blue Bowl", "pos": Vector2(-1420, 1320), "wreck": false,
+		"text": "Found the blue stuff! There's a whole crater of Rockfarmite here. It glows a little at dusk. Or my eyes do. HR says eye strain is not covered."},
+	{"title": "Drifters", "pos": Vector2(560, -1430), "wreck": false,
+		"text": "The floating jelly things are called Drifters. They're harmless. If you hum, they drift a little closer. I have tested this many, many times. For science."},
+	{"title": "One bar", "pos": Vector2(-2510, -210), "wreck": false,
+		"text": "Climbed the mesas to get a signal. Got one bar. Used it to order a snack. Totally worth the climb."},
+	{"title": "Probe SP-2", "pos": Vector2(1190, 590), "wreck": true,
+		"text": "This is survey probe SP-2, the probe that discovered Rockfarmite. It discovered this spot by crashing into it. Rockfarm Inc. lists it as \"a successful landing\"."},
+	{"title": "The humming crater", "pos": Vector2(1530, 1480), "wreck": false,
+		"text": "The giant crater hums at night. The Heartstones are down in the middle. My pickaxe just bounces off them. If you're reading this, I hope yours doesn't."},
+	{"title": "Top of the world", "pos": Vector2(-320, -2850), "wreck": true,
+		"text": "Highest place I could get to. You can see the whole site from up here, all the way to the walls. Tell HR I'd like a raise. Signed, Intern 0006 (still unpaid)."},
+]
 const POD_SCENE := preload("res://game/pod.tscn")
 const CHIPS_SCENE := preload("res://game/chips.tscn")
 const ROCK_MATERIAL := "res://game/materials/rock_%s.tres"
@@ -16,49 +51,64 @@ const SFX_FILE := "res://game/audio/%s.wav"
 ## Rock catalogue. "tier" = pickaxe level needed. "contraband" = cargo-rule reason (empty = allowed).
 const ROCKS := {
 	"stone": {"name": "Stone", "value": 1, "weight": 2.0, "hits": 2, "tier": 1,
-		"color": Color(0.55, 0.53, 0.5), "size": 0.9, "spawn": 40, "contraband": ""},
+		"color": Color(0.55, 0.53, 0.5), "size": 0.9, "contraband": ""},
 	"iron": {"name": "Iron Ore", "value": 4, "weight": 3.0, "hits": 4, "tier": 1,
-		"color": Color(0.62, 0.36, 0.24), "size": 1.0, "spawn": 24, "contraband": ""},
+		"color": Color(0.62, 0.36, 0.24), "size": 1.0, "contraband": ""},
 	"quartz": {"name": "Quartz", "value": 9, "weight": 1.0, "hits": 5, "tier": 1,
-		"color": Color(0.96, 0.86, 0.92), "size": 0.7, "spawn": 13, "contraband": ""},
+		"color": Color(0.96, 0.86, 0.92), "size": 0.7, "contraband": ""},
 	"rockfarmite": {"name": "Rockfarmite", "value": 35, "weight": 2.0, "hits": 8, "tier": 2,
-		"color": Color(0.2, 0.95, 1.0), "size": 0.85, "spawn": 7, "contraband": "", "glow": true},
+		"color": Color(0.2, 0.95, 1.0), "size": 0.85, "contraband": ""},
 	"sulfur": {"name": "Sulfur Geode", "value": 12, "weight": 2.0, "hits": 3, "tier": 1,
-		"color": Color(0.95, 0.85, 0.12), "size": 0.8, "spawn": 9,
+		"color": Color(0.95, 0.85, 0.12), "size": 0.8,
 		"contraband": "it burns, so it can't go in the hold"},
 	"enhydro": {"name": "Enhydro Geode", "value": 8, "weight": 2.0, "hits": 3, "tier": 1,
-		"color": Color(0.3, 0.5, 0.95), "size": 0.75, "spawn": 8,
+		"color": Color(0.3, 0.5, 0.95), "size": 0.75,
 		"contraband": "it has water sealed inside and can burst"},
 	"heartstone": {"name": "Heartstone", "value": 60, "weight": 15.0, "hits": 18, "tier": 3,
-		"color": Color(1.0, 0.3, 0.55), "size": 1.7, "spawn": 0, "contraband": "", "glow": true},
+		"color": Color(1.0, 0.3, 0.55), "size": 1.7, "contraband": ""},
 }
 
-## Level definitions. goal: "pick2" (own Pickaxe Mk II), "rockfarmite"/"heartstone" (ship N this level).
-const LEVELS := [
-	{"title": "Level 1: Orientation", "site": "Field Site 7, Dusty Flats",
-		"goal": "pick2", "target": 1,
-		"objective": "Ship rocks until you have 40 credits. Order a Pickaxe Mk II and open the drop pod.",
-		"story": "You can't dig Rockfarmite with the pickaxe we gave you. Ship us some regular rocks first, save up 40 credits and order a Pickaxe Mk II from the supply terminal.",
-		"ground": Color(0.61, 0.48, 0.34), "sky_top": Color(0.36, 0.56, 0.84), "sky_horizon": Color(0.91, 0.79, 0.63),
-		"fog": Color(0.85, 0.76, 0.63), "sun": 1.0,
-		"spawn": {"stone": 40, "iron": 25, "quartz": 12, "sulfur": 10, "enhydro": 10, "rockfarmite": 4},
-		"forced": ["stone", "stone", "iron", "quartz", "enhydro", "sulfur", "rockfarmite"]},
-	{"title": "Level 2: The Blue Vein", "site": "Site 12, Red Canyon",
-		"goal": "rockfarmite", "target": 5,
-		"objective": "Mine 5 Rockfarmite (the glowing blue ones) and ship them to HQ.",
-		"story": "Survey found a big vein of Rockfarmite out at Red Canyon, so that's where you live now. Your new pickaxe can break the blue rocks. Send us 5 and the board might learn your name.",
-		"ground": Color(0.66, 0.36, 0.24), "sky_top": Color(0.42, 0.52, 0.78), "sky_horizon": Color(0.95, 0.66, 0.45),
-		"fog": Color(0.9, 0.62, 0.45), "sun": 1.1,
-		"spawn": {"stone": 25, "iron": 20, "quartz": 15, "rockfarmite": 18, "sulfur": 12, "enhydro": 10},
-		"forced": ["rockfarmite", "rockfarmite", "stone", "iron", "quartz", "sulfur"]},
-	{"title": "Level 3: Heart of the Mountain", "site": "Site 0, Twilight Ridge",
-		"goal": "heartstone", "target": 3,
-		"objective": "Order a Pickaxe Mk III. Mine 3 Heartstones (big, pink, 15 lb each) and ship them.",
-		"story": "Deep scans at Twilight Ridge picked up Heartstones. We think that's where Rockfarmite comes from. They're big and tough, so you'll need a Pickaxe Mk III. Ship us 3 and your internship is over.",
-		"ground": Color(0.34, 0.33, 0.42), "sky_top": Color(0.12, 0.1, 0.3), "sky_horizon": Color(0.75, 0.42, 0.55),
-		"fog": Color(0.45, 0.35, 0.5), "sun": 0.55,
-		"spawn": {"stone": 15, "iron": 15, "quartz": 15, "rockfarmite": 14, "heartstone": 9, "sulfur": 15, "enhydro": 12},
-		"forced": ["heartstone", "heartstone", "rockfarmite", "quartz", "stone", "enhydro"]},
+## Loose rocks on the map: spawn weights, plus a few placed close to camp so the game starts fast.
+const SPAWN_WEIGHTS := {"stone": 32, "iron": 22, "quartz": 14, "rockfarmite": 10, "heartstone": 4, "sulfur": 9, "enhydro": 9}
+const FORCED_ROCKS := ["stone", "stone", "iron", "quartz", "enhydro", "sulfur", "rockfarmite"]
+
+## Total XP needed to reach each level (index = level - 1). Level 7 is the top.
+const LEVEL_XP := [0, 30, 100, 250, 500, 900, 1500]
+const MAX_LEVEL := 7
+## What each level unlocks, as shown to the player.
+const UNLOCKS := {
+	2: "Pickaxe Mk II (breaks Rockfarmite) and Work Boots",
+	3: "Auto-Miner kits. Build one on an ore deposit with E",
+	4: "Conveyor kits. At a miner, press Q to run a belt to the crate",
+	5: "Auto-Shipper. The crate ships itself when it's full or every 20 seconds",
+	6: "Pickaxe Mk III (breaks Heartstones) and Miner Mk II (miners work twice as fast)",
+	7: "Promotion to Paid Intern",
+}
+
+## Kepler-Rho IV: teal-violet sky, salmon haze, a warm low sun.
+const LOOK := {
+	"ground": Color(0.55, 0.36, 0.3), "sky_top": Color(0.16, 0.32, 0.42),
+	"sky_horizon": Color(0.95, 0.62, 0.5), "fog": Color(0.86, 0.6, 0.52), "sun": 1.15,
+}
+
+## Remote sites across the 8 km world, each marked by a beacon. pos = (x, z) in meters
+## from camp (north is -z). Deposits are [type, x offset, z offset]; rocks spawn around the site.
+const SITES := [
+	{"name": "Blue Bowl", "pos": Vector2(-1500, 1400), "radius": 250.0, "rock_count": 35,
+		"deposits": [["rockfarmite", 0, 0], ["rockfarmite", 60, -40]],
+		"rocks": {"rockfarmite": 30, "quartz": 20, "stone": 20, "enhydro": 12}},
+	{"name": "Heartstone Crater", "pos": Vector2(2050, 1900), "radius": 300.0, "rock_count": 35,
+		"deposits": [["heartstone", 0, 0], ["heartstone", 50, 60], ["rockfarmite", -70, 30]],
+		"rocks": {"heartstone": 25, "rockfarmite": 15, "stone": 25, "sulfur": 15}},
+	{"name": "Mesa Quarry", "pos": Vector2(-2600, -150), "radius": 220.0, "rock_count": 30,
+		"deposits": [["quartz", 0, 0], ["quartz", -50, 45]],
+		"rocks": {"quartz": 35, "stone": 25, "iron": 10, "enhydro": 10}},
+	{"name": "Iron Ridge", "pos": Vector2(500, -1500), "radius": 220.0, "rock_count": 30,
+		"deposits": [["iron", 0, 0], ["iron", 55, 30], ["quartz", -40, -50]],
+		"rocks": {"iron": 35, "stone": 25, "sulfur": 15}},
+	{"name": "Canyon Floor", "pos": Vector2(-1440, 140), "radius": 160.0, "rock_count": 25,
+		"deposits": [["rockfarmite", 0, 0]],
+		"rocks": {"sulfur": 20, "enhydro": 20, "rockfarmite": 15, "stone": 20}},
 ]
 
 const BACKPACK_BASE := 30.0
@@ -67,7 +117,8 @@ const CRATE_LIMIT := 50.0
 const CARGO_FINE := 15
 const POD_DELAY := 6.0
 const MINE_COOLDOWN := 0.3
-const INTERACT_RANGE := 2.6
+## How far you can reach (first person: you use whatever the crosshair is on).
+const REACH := 4.0
 
 @export var player_path: NodePath
 @export var rock_count := 75
@@ -76,6 +127,7 @@ const INTERACT_RANGE := 2.6
 
 var player: CharacterBody3D
 var hud
+var factory
 
 var food := 100.0
 var water := 100.0
@@ -87,16 +139,19 @@ var has_boots := false
 var rations := 2
 var waters := 2
 var medkits := 0
+var miner_kits := 0
+var belt_kits := 0
 var pack := {}   # rock id -> count (carried)
 var crate := {}  # rock id -> count (loaded for shipping)
 var shipped_rockfarmite := 0
-var level := 0
-var level_progress := 0
+var level := 1
+var xp := 0
 var game_won := false
 var total_earned := 0
 var orders: Array = []      # ordered, not yet delivered
 var pod: StaticBody3D
 var pod_contents: Array = []
+var camp_skip: Array[RID] = []  # camp bodies, ignored by ground raycasts
 
 var ui_open := false
 var _rng := RandomNumberGenerator.new()
@@ -105,7 +160,12 @@ var _mine_timer := 0.0
 var _pod_timer := -1.0
 var _spawn_point := Vector3(0, 1.6, 5)
 var _pad_pos := Vector3(0, 0.5, -8)
+var _pad_basis := Basis.IDENTITY  # the drop pad's tilt, so the pod lands flush on it
 var _rock_mats := {}  # rock id -> Material loaded from res://game/materials
+var _world: Node3D     # the Terrain3D node
+var logs_read: Array[int] = []
+var reading_log := -1   # index of the log open on screen
+var _spire_spots: Array[Vector3] = []
 
 
 func _ready() -> void:
@@ -115,17 +175,31 @@ func _ready() -> void:
 	if player == null:
 		player = _find_player(get_tree().root)
 	if player:
-		player.global_position = _spawn_point
-		player.collision_mask |= 2  # also collide with rocks (layer 2)
+		player.global_position = _spawn_point + Vector3(0, 60, 0)
+		player.collision_mask |= 2  # also collide with rocks and machines (layer 2)
 	hud = HudScript.new()
 	hud.game = self
 	add_child(hud)
+	factory = FactoryScript.new()
+	factory.name = "Factory"
+	factory.game = self
+	add_child(factory)
+	_world = get_parent().get_node_or_null("World")
 	_sfx_setup()
 	for id in ROCKS:
 		_rock_mats[id] = load(ROCK_MATERIAL % id)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	_load_level(0)
+	_seat_camp()
+	_apply_look()
+	factory.spawn_deposits(_deposit_list())
+	_place_world_props()
+	_spawn_rocks()
+	_place_beacons()
+	_place_logs()
+	_start_wind()
+	player.global_position = _spawn_point
+	player.velocity = Vector3.ZERO
 	hud.show_welcome()
 
 
@@ -152,7 +226,7 @@ func _process(delta: float) -> void:
 	if not ui_open:
 		_update_needs(delta)
 		_update_focus()
-	if player.global_position.y < -20.0:
+	if player.global_position.y < -400.0:
 		player.global_position = _spawn_point
 		player.velocity = Vector3.ZERO
 	hud.refresh()
@@ -169,19 +243,29 @@ func _update_needs(delta: float) -> void:
 		_faint()
 
 
+## First person: the focus is whatever the crosshair points at within reach.
 func _update_focus() -> void:
 	var best: Node3D = null
-	var best_d := INTERACT_RANGE
-	var ppos := player.global_position
-	for n in get_tree().get_nodes_in_group("interactable"):
-		var node := n as Node3D
-		var d := Vector2(node.global_position.x - ppos.x, node.global_position.z - ppos.z).length()
-		d -= float(node.get_meta("radius", 0.0))
-		if d < best_d:
-			best_d = d
-			best = node
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		var from := cam.global_position
+		var to := from - cam.global_transform.basis.z * REACH
+		var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2)
+		q.exclude = [player.get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if hit:
+			var n: Node = hit.collider
+			while n != null and n != self and not (n.has_meta("kind") and n.is_in_group("interactable")):
+				n = n.get_parent()
+			if n != null and n != self and n is Node3D:
+				best = n
 	_focus = best
 	hud.set_prompt(_prompt_for(best))
+
+
+## Called by the factory when the focused node stops being interactable.
+func focus_cleared() -> void:
+	_focus = null
 
 
 func _prompt_for(n: Node3D) -> String:
@@ -199,6 +283,11 @@ func _prompt_for(n: Node3D) -> String:
 			return "[E] Use the supply terminal"
 		"pod":
 			return "[E] Open drop pod"
+		"deposit", "miner":
+			return factory.prompt_for(n)
+		"log":
+			var i: int = n.get_meta("log_index")
+			return "[E] Read survey log: %s%s" % [LOGS[i].title, "  (read)" if logs_read.has(i) else ""]
 	return ""
 
 
@@ -209,6 +298,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_interact(false)
 	elif event.is_action_pressed("mine"):
 		_interact(true)
+	elif event.is_action_pressed("conveyor"):
+		if _focus and is_instance_valid(_focus):
+			factory.connect_belt(_focus)
 	elif event.is_action_pressed("eat"):
 		eat()
 	elif event.is_action_pressed("drink"):
@@ -236,6 +328,10 @@ func _interact(mine_only: bool) -> void:
 			hud.open_shop()
 		"pod":
 			_open_pod()
+		"deposit", "miner":
+			factory.interact(_focus)
+		"log":
+			read_log(int(_focus.get_meta("log_index")))
 
 
 func set_ui_open(open: bool) -> void:
@@ -245,6 +341,17 @@ func set_ui_open(open: bool) -> void:
 		player.velocity = Vector3.ZERO
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
 	hud.set_prompt("")
+
+
+# ------------------------------------------------------------------ helpers for the factory
+
+func rock_material(id: String) -> Material:
+	return _rock_mats[id]
+
+
+func crate_position() -> Vector3:
+	var c := get_parent().get_node_or_null("Camp/Crate") as Node3D
+	return c.global_position if c else Vector3(3.5, 1, -3)
 
 
 # ------------------------------------------------------------------ mining
@@ -270,7 +377,7 @@ func _hit_rock(rock: StaticBody3D) -> void:
 	var id: String = rock.get_meta("type")
 	var def: Dictionary = ROCKS[id]
 	if pick_level < def.tier:
-		hud.toast("Your pickaxe just bounces off. Order a Pickaxe Mk %s." % ("II" if def.tier == 2 else "III"))
+		hud.toast("Your pickaxe just bounces off. You need a Pickaxe Mk %s." % ("II" if def.tier == 2 else "III"))
 		sfx("error")
 		return
 	if pack_weight() + def.weight > pack_capacity():
@@ -278,6 +385,7 @@ func _hit_rock(rock: StaticBody3D) -> void:
 		sfx("error")
 		return
 	_mine_timer = MINE_COOLDOWN
+	_swing_pickaxe()
 	var hp: int = int(rock.get_meta("hp")) - pick_level
 	_punch(rock.get_node("Mesh"))
 	_chips(rock.global_position + Vector3.UP * 0.5, def.color)
@@ -291,7 +399,14 @@ func _hit_rock(rock: StaticBody3D) -> void:
 		hud.toast("+1 %s. This one can't be shipped." % def.name)
 	else:
 		hud.toast("+1 %s (%.0f lb)" % [def.name, def.weight])
+	add_xp(int(def.hits))
 	_deplete(rock)
+
+
+func _swing_pickaxe() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam and cam.has_method("swing"):
+		cam.swing()
 
 
 func _deplete(rock: StaticBody3D) -> void:
@@ -302,11 +417,12 @@ func _deplete(rock: StaticBody3D) -> void:
 	get_tree().create_timer(_rng.randf_range(45.0, 75.0)).timeout.connect(_respawn.bind(rock))
 
 
-func _respawn(rock) -> void:  # untyped: the rock may have been freed by a level change
+func _respawn(rock) -> void:  # untyped: the rock may have been freed (restart)
 	if not is_instance_valid(rock) or rock.is_queued_for_deletion():
 		return
-	var id := _pick_rock_type()
+	var id := _pick_rock_type(rock.get_meta("weights", SPAWN_WEIGHTS))
 	_dress_rock(rock, id)
+	_settle_rock(rock)
 	rock.visible = true
 	rock.get_node("Shape").set_deferred("disabled", false)
 	rock.add_to_group("interactable")
@@ -391,7 +507,8 @@ func auto_pack() -> void:
 	_clean()
 
 
-func ship() -> void:
+## Ships the crate. `auto` = sent by the Auto-Shipper (quieter: a toast, not an email).
+func ship(auto := false) -> void:
 	if crate.is_empty():
 		hud.toast("The crate is empty.")
 		return
@@ -410,20 +527,18 @@ func ship() -> void:
 	credits += value
 	total_earned += value
 	shipped_rockfarmite += rf
-	var goal: String = LEVELS[level].goal
-	if goal == "rockfarmite":
-		level_progress += rf
-	elif goal == "heartstone":
-		level_progress += hs
 	crate.clear()
-	var line := "Got your crate. %d cr added to your account." % value
-	if hs > 0:
-		line += " A Heartstone. Half the office came over to look."
-	elif rf > 0:
-		line += " The board is very happy about the Rockfarmite."
-	email("Rockfarm Inc. Receiving", line)
 	sfx("ship")
-	_check_level_goal()
+	if auto:
+		hud.toast("Auto-Shipper sent a crate: +%d cr" % value)
+	else:
+		var line := "Got your crate. %d cr added to your account." % value
+		if hs > 0:
+			line += " A Heartstone. Half the office came over to look."
+		elif rf > 0:
+			line += " The board is very happy about the Rockfarmite."
+		email("Rockfarm Inc. Receiving", line)
+	add_xp(value)
 
 
 func _clean() -> void:
@@ -433,12 +548,53 @@ func _clean() -> void:
 				d.erase(id)
 
 
+# ------------------------------------------------------------------ progression
+
+func add_xp(amount: int) -> void:
+	if game_won or amount <= 0:
+		return
+	xp += amount
+	while level < MAX_LEVEL and xp >= LEVEL_XP[level]:
+		level += 1
+		_on_level_up()
+
+
+func _on_level_up() -> void:
+	sfx("win")
+	hud.toast("LEVEL %d! Unlocked: %s" % [level, UNLOCKS[level]])
+	if level >= MAX_LEVEL:
+		game_won = true
+		hud.open_modal("win")
+		return
+	email("Rockfarm Inc. HR", "You reached Level %d. New at the supply terminal: %s." % [level, UNLOCKS[level]])
+
+
+## XP still needed for the next level, as "120 / 250" (or "" at the top level).
+func xp_text() -> String:
+	if level >= MAX_LEVEL:
+		return "%d XP" % xp
+	return "%d / %d XP" % [xp, LEVEL_XP[level]]
+
+
+## Top-right goal: what the next level unlocks.
+func level_goal_text() -> String:
+	if level >= MAX_LEVEL:
+		return "You're a Paid Intern. Keep the operation running."
+	return "Next, Level %d: %s" % [level + 1, UNLOCKS[level + 1]]
+
+
+func restart() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	get_tree().reload_current_scene()
+
+
 # ------------------------------------------------------------------ shop & delivery
 
 const ITEM_NAMES := {
 	"ration": "Ration Pack", "water": "Water Jug", "medkit": "First Aid Kit",
 	"pick2": "Pickaxe Mk II", "pick3": "Pickaxe Mk III", "pack": "Bigger Backpack",
-	"boots": "Work Boots",
+	"boots": "Work Boots", "miner": "Auto-Miner kit", "belt": "Conveyor kit",
+	"autoship": "Auto-Shipper", "miner2": "Miner Mk II upgrade",
 }
 
 
@@ -447,26 +603,41 @@ func item_name(id: String) -> String:
 	return ITEM_NAMES.get(id, id)
 
 
+func _owned_or_coming(id: String) -> bool:
+	return orders.has(id) or pod_contents.has(id)
+
+
+## Everything the terminal lists. "level" = level needed; items above the
+## player's level are shown as locked so they know what's coming.
 func shop_items() -> Array:
 	var items := [
-		{"id": "ration", "name": "Ration Pack", "desc": "+50 food.", "cost": 6},
-		{"id": "water", "name": "Water Jug", "desc": "+50 water.", "cost": 5},
-		{"id": "medkit", "name": "First Aid Kit", "desc": "+50 health.", "cost": 10},
+		{"id": "ration", "name": "Ration Pack", "desc": "+50 food.", "cost": 6, "level": 1},
+		{"id": "water", "name": "Water Jug", "desc": "+50 water.", "cost": 5, "level": 1},
+		{"id": "medkit", "name": "First Aid Kit", "desc": "+50 health.", "cost": 10, "level": 1},
 	]
-	if pick_level < 2 and not orders.has("pick2") and not pod_contents.has("pick2"):
-		items.append({"id": "pick2", "name": "Pickaxe Mk II", "desc": "2x damage. Can mine Rockfarmite.", "cost": 40})
-	elif pick_level == 2 and not orders.has("pick3") and not pod_contents.has("pick3"):
-		items.append({"id": "pick3", "name": "Pickaxe Mk III", "desc": "3x damage. Breaks Heartstones.", "cost": 110})
 	var pending_packs := orders.count("pack") + pod_contents.count("pack")
 	if pack_upgrades + pending_packs < 3:
 		items.append({"id": "pack", "name": "Bigger Backpack", "desc": "+20 lb carry capacity.",
-			"cost": 30 * (pack_upgrades + pending_packs + 1)})
-	if not has_boots and not orders.has("boots") and not pod_contents.has("boots"):
-		items.append({"id": "boots", "name": "Steel-toe Work Boots", "desc": "+35% move speed.", "cost": 45})
+			"cost": 30 * (pack_upgrades + pending_packs + 1), "level": 1})
+	if pick_level < 2 and not _owned_or_coming("pick2"):
+		items.append({"id": "pick2", "name": "Pickaxe Mk II", "desc": "2x damage. Breaks Rockfarmite.", "cost": 40, "level": 2})
+	if not has_boots and not _owned_or_coming("boots"):
+		items.append({"id": "boots", "name": "Work Boots", "desc": "+35% move speed.", "cost": 45, "level": 2})
+	items.append({"id": "miner", "name": "Auto-Miner kit", "desc": "Build on an ore deposit. Mines on its own.", "cost": 60, "level": 3})
+	items.append({"id": "belt", "name": "Conveyor kit", "desc": "Belt from one miner to the crate.", "cost": 35, "level": 4})
+	if not factory.auto_ship and not _owned_or_coming("autoship"):
+		items.append({"id": "autoship", "name": "Auto-Shipper", "desc": "The crate ships itself.", "cost": 120, "level": 5})
+	if pick_level < 3 and not _owned_or_coming("pick3"):
+		items.append({"id": "pick3", "name": "Pickaxe Mk III", "desc": "3x damage. Breaks Heartstones.", "cost": 110, "level": 6})
+	if factory.miner_speed < 2.0 and not _owned_or_coming("miner2"):
+		items.append({"id": "miner2", "name": "Miner Mk II upgrade", "desc": "All miners work twice as fast.", "cost": 150, "level": 6})
 	return items
 
 
 func buy(item: Dictionary) -> void:
+	if level < int(item.get("level", 1)):
+		hud.toast("Unlocks at Level %d." % item.level)
+		return
 	if credits < int(item.cost):
 		hud.toast("Not enough credits.")
 		return
@@ -487,9 +658,10 @@ func _deliver_pod() -> void:
 		return
 	pod = POD_SCENE.instantiate()
 	add_child(pod)
-	pod.global_position = _pad_pos + Vector3(0, 40, 0)
+	var rest := _pad_pos + _pad_basis.y * (0.06 + 0.6)  # pad is 6 cm thick, pod 1.2 m tall
+	pod.global_transform = Transform3D(_pad_basis, rest + Vector3(0, 40, 0))
 	var tw := create_tween()
-	tw.tween_property(pod, "global_position", _pad_pos + Vector3(0, 0.6, 0), 1.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(pod, "global_position", rest, 1.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func(): _chips(_pad_pos + Vector3.UP * 0.3, Color(0.6, 0.55, 0.45)))
 	email("Rockfarm Logistics", "Your drop pod landed at the drop zone.")
 
@@ -504,6 +676,10 @@ func _open_pod() -> void:
 			"pick2": pick_level = maxi(pick_level, 2)
 			"pick3": pick_level = 3
 			"pack": pack_upgrades += 1
+			"miner": miner_kits += 1
+			"belt": belt_kits += 1
+			"autoship": factory.auto_ship = true
+			"miner2": factory.miner_speed = 2.0
 			"boots":
 				has_boots = true
 				player.set("walk_speed", float(player.get("walk_speed")) * 1.35)
@@ -515,9 +691,6 @@ func _open_pod() -> void:
 	_focus = null
 	hud.toast("Unpacked: %s" % ", ".join(got.map(item_name)))
 	sfx("ship")
-	if LEVELS[level].goal == "pick2" and pick_level >= 2:
-		level_progress = 1
-	_check_level_goal()
 
 
 # ------------------------------------------------------------------ needs
@@ -575,97 +748,154 @@ func email(from: String, body: String) -> void:
 	hud.add_email(from, body)
 
 
-# ------------------------------------------------------------------ levels
+# ------------------------------------------------------------------ site look
 
-func level_goal_text() -> String:
-	var L: Dictionary = LEVELS[level]
-	match L.goal:
-		"pick2":
-			if pick_level >= 2:
-				return "Get a Pickaxe Mk II  (done)"
-			if orders.has("pick2"):
-				return "Pickaxe Mk II is on the way"
-			if pod_contents.has("pick2"):
-				return "Open the drop pod at the DROP ZONE [E]"
-			if credits >= 40:
-				return "Order a Pickaxe Mk II at the SUPPLY TERMINAL"
-			return "Get a Pickaxe Mk II  (credits %d / 40)" % credits
-		"rockfarmite":
-			return "Ship Rockfarmite: %d / %d" % [mini(level_progress, L.target), L.target]
-		"heartstone":
-			return "Ship Heartstones: %d / %d" % [mini(level_progress, L.target), L.target]
-	return ""
-
-
-func _check_level_goal() -> void:
-	if game_won or level_progress < int(LEVELS[level].target):
-		return
-	sfx("win")
-	if level >= LEVELS.size() - 1:
-		game_won = true
-		hud.open_modal("win")
-	else:
-		hud.open_modal("level_done")
-
-
-## Called from the level-complete panel.
-func next_level() -> void:
-	_load_level(level + 1)
-	hud.open_modal("level_intro")
-
-
-func restart() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	get_tree().reload_current_scene()
-
-
-func _load_level(i: int) -> void:
-	level = i
-	level_progress = 0
-	if LEVELS[i].goal == "pick2" and pick_level >= 2:
-		level_progress = 1
-	var L: Dictionary = LEVELS[i]
-	crate.clear()
-	orders.clear()
-	_pod_timer = -1.0
-	if pod and is_instance_valid(pod):
-		pod.queue_free()
-		pod = null
-	pod_contents.clear()
-	food = maxf(food, 70.0)
-	water = maxf(water, 70.0)
-	_apply_look(L)
-	_spawn_rocks()
-	if player:
-		player.global_position = _spawn_point
-		player.velocity = Vector3.ZERO
-	var site_label := get_node_or_null("../Camp/SiteSign") as Label3D
-	if site_label:
-		site_label.text = "ROCKFARM INC.\n" + String(L.site).to_upper()
-
-
-func _apply_look(L: Dictionary) -> void:
+func _apply_look() -> void:
 	var scene := get_parent()
 	var env_node := scene.get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if env_node and env_node.environment:
 		var env := env_node.environment
-		env.fog_light_color = L.fog
-		env.fog_density = 0.0045
+		env.fog_light_color = LOOK.fog
+		env.fog_density = 0.0009  # thin haze so the 8 km vistas stay visible
 		env.fog_sky_affect = 0.35
 		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 		env.tonemap_exposure = 0.9
 		if env.sky and env.sky.sky_material is ProceduralSkyMaterial:
 			var sky := env.sky.sky_material as ProceduralSkyMaterial
-			sky.sky_top_color = L.sky_top
-			sky.sky_horizon_color = L.sky_horizon
-			sky.ground_horizon_color = L.ground.lightened(0.2)
-			sky.ground_bottom_color = L.ground.darkened(0.4)
-	var ground := scene.get_node_or_null("map/MeshInstance3D") as MeshInstance3D
-	if ground and ground.material_override is StandardMaterial3D:
-		(ground.material_override as StandardMaterial3D).albedo_color = L.ground
+			sky.sky_top_color = LOOK.sky_top
+			sky.sky_horizon_color = LOOK.sky_horizon
+			sky.ground_horizon_color = LOOK.ground.lightened(0.2)
+			sky.ground_bottom_color = LOOK.ground.darkened(0.4)
 	var sun := scene.get_node_or_null("Sun") as DirectionalLight3D
 	if sun:
-		sun.light_energy = L.sun
+		sun.light_energy = LOOK.sun
+
+
+# ------------------------------------------------------------------ sites & navigation
+
+## Deposits near camp (angle in degrees, distance in m) plus every site's deposits.
+const CAMP_DEPOSITS := [
+	["iron", 35.0, 15.0], ["quartz", 145.0, 17.0], ["iron", 215.0, 19.0],
+	["rockfarmite", 300.0, 23.0],
+]
+
+
+func _deposit_list() -> Array:
+	var out := []
+	for d in CAMP_DEPOSITS:
+		var a := deg_to_rad(d[1])
+		out.append([d[0], Vector3(cos(a) * d[2], 0, sin(a) * d[2])])
+	for site in SITES:
+		for d in site.deposits:
+			out.append([d[0], Vector3(site.pos.x + d[1], 0, site.pos.y + d[2])])
+	return out
+
+
+func _place_beacons() -> void:
+	for site in SITES:
+		var b: Node3D = BEACON_SCENE.instantiate()
+		add_child(b)
+		var p := Vector3(site.pos.x + 8.0, 0, site.pos.y + 8.0)
+		b.global_transform = _ground_fit(p, 0.0, Vector2(0.5, 0.5), [], 10.0)
+		(b.get_node("Label") as Label3D).text = String(site.name).to_upper()
+
+
+## Compass word for a direction on the map (north is -z).
+func compass(v: Vector2) -> String:
+	var names := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+	var ang := fposmod(rad_to_deg(atan2(v.x, -v.y)), 360.0)
+	return names[int(round(ang / 45.0)) % 8]
+
+
+func _dist_text(m: float) -> String:
+	return "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%d m" % int(m)
+
+
+## One HUD line: where camp is and the nearest site you're not standing at.
+func nav_text() -> String:
+	var p := Vector2(player.global_position.x, player.global_position.z)
+	var to_camp := -p
+	var t := "Camp: %s %s" % [_dist_text(to_camp.length()), compass(to_camp)] if to_camp.length() > 60.0 else "At camp"
+	var best := ""
+	var best_d := INF
+	for site in SITES:
+		var d: Vector2 = site.pos - p
+		if d.length() < best_d and d.length() > 150.0:
+			best_d = d.length()
+			best = "%s: %s %s" % [site.name, _dist_text(d.length()), compass(d)]
+	return t + "   " + best
+
+
+## Site list for the help screen, measured from camp.
+func sites_text() -> String:
+	var lines: Array[String] = []
+	for site in SITES:
+		var kinds := {}
+		for d in site.deposits:
+			kinds[ROCKS[d[0]].name] = true
+		lines.append("%s: %s %s of camp (deposits: %s)" % [site.name, _dist_text(site.pos.length()),
+			compass(site.pos), ", ".join(kinds.keys())])
+	return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ world props, logs, ambience
+
+## Rock spires and Drifters, placed where game/world/make_props.py decided.
+## (Plants and crystals are baked into the terrain data itself.)
+func _place_world_props() -> void:
+	var placements: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(PLACEMENTS_FILE))
+	var holder := Node3D.new()
+	holder.name = "Props"
+	add_child(holder)
+	for sp in placements.spires:
+		var spire: Node3D = SPIRE_SCENE.instantiate()
+		holder.add_child(spire)
+		var s: float = sp[3]
+		var t := _ground_fit(Vector3(sp[0], 0, sp[1]), sp[2], Vector2(1.4, 1.4) * s, [], 8.0)
+		spire.global_transform = Transform3D(t.basis.scaled(Vector3.ONE * s), t.origin - t.basis.y * 0.3 * s)
+		_spire_spots.append(spire.global_position)
+	for d in placements.drifters:
+		var drifter: Node3D = DRIFTER_SCENE.instantiate()
+		var pos := Vector3(d[0], 0, d[1])
+		pos.y = _ground_y(pos.x, pos.z) + float(d[2])
+		drifter.set("home", pos)
+		holder.add_child(drifter)
+		drifter.global_position = pos
+
+
+func _place_logs() -> void:
+	for i in LOGS.size():
+		var entry: Dictionary = LOGS[i]
+		var post: Node3D = LOG_SCENE.instantiate()
+		add_child(post)
+		var p := Vector3(entry.pos.x, 0, entry.pos.y)
+		post.global_transform = _ground_fit(p, 0.0, Vector2(0.3, 0.2), [], 10.0)
+		post.set_meta("log_index", i)
+		if entry.wreck:
+			var wreck: Node3D = WRECK_SCENE.instantiate()
+			add_child(wreck)
+			var w := p + Vector3(4.5, 0, 2.0)
+			wreck.global_transform = _ground_fit(w, 0.6, Vector2(2.2, 1.3), [], 20.0)
+			wreck.global_position -= wreck.global_transform.basis.y * 0.35  # half-buried from the crash
+
+
+func read_log(i: int) -> void:
+	reading_log = i
+	if not logs_read.has(i):
+		logs_read.append(i)
+		add_xp(LOG_XP)
+		hud.toast("Survey log found (%d/%d). +%d XP" % [logs_read.size(), LOGS.size(), LOG_XP])
+	sfx("click")
+	hud.open_modal("log")
+
+
+func _start_wind() -> void:
+	var wind := AudioStreamPlayer.new()
+	wind.name = "Wind"
+	wind.stream = load(WIND_FILE)
+	wind.volume_db = -16.0
+	add_child(wind)
+	wind.play()
 
 
 # ------------------------------------------------------------------ sound (files in res://game/audio)
@@ -695,8 +925,7 @@ func sfx(sound: String) -> void:
 
 # ------------------------------------------------------------------ world (camp is in main.tscn)
 
-func _pick_rock_type() -> String:
-	var weights: Dictionary = LEVELS[level].spawn
+func _pick_rock_type(weights: Dictionary = SPAWN_WEIGHTS) -> String:
 	var total := 0
 	for id in weights:
 		total += int(weights[id])
@@ -709,39 +938,49 @@ func _pick_rock_type() -> String:
 
 
 func _spawn_rocks() -> void:
-	var old := get_node_or_null("Rocks")
-	if old:
-		old.name = "OldRocks"
-		old.queue_free()
 	var holder := Node3D.new()
 	holder.name = "Rocks"
 	add_child(holder)
+	var keep_clear: Array[Vector3] = factory.deposit_spots()
+	keep_clear.append_array(_spire_spots)
+	_spawn_field(holder, Vector3.ZERO, spawn_radius_min, spawn_radius_max, rock_count, SPAWN_WEIGHTS, FORCED_ROCKS, keep_clear)
+	for site in SITES:
+		var c := Vector3(site.pos.x, 0, site.pos.y)
+		_spawn_field(holder, c, 6.0, site.radius, site.rock_count, site.rocks, [], keep_clear)
+
+
+func _spawn_field(holder: Node3D, center: Vector3, r_min: float, r_max: float, count: int,
+		weights: Dictionary, forced: Array, keep_clear: Array[Vector3]) -> void:
 	var placed: Array[Vector3] = []
 	var tries := 0
-	# Guarantee a couple of each early rock near camp so the loop starts fast.
-	var forced: Array = LEVELS[level].forced
-	while placed.size() < rock_count and tries < rock_count * 20:
+	while placed.size() < count and tries < count * 20:
 		tries += 1
 		var ang := _rng.randf() * TAU
-		var rad := _rng.randf_range(spawn_radius_min, spawn_radius_max)
+		var rad := _rng.randf_range(r_min, r_max)
 		if placed.size() < forced.size():
-			rad = _rng.randf_range(spawn_radius_min, 16.0)
-		var p := Vector3(cos(ang) * rad, 0, sin(ang) * rad)
+			rad = _rng.randf_range(r_min, 16.0)
+		var p := center + Vector3(cos(ang) * rad, 0, sin(ang) * rad)
 		var ok := true
 		for q in placed:
 			if q.distance_to(p) < 2.6:
+				ok = false
+				break
+		for q in keep_clear:
+			if Vector2(q.x - p.x, q.z - p.z).length() < 3.5:
 				ok = false
 				break
 		if not ok:
 			continue
 		p.y = _ground_y(p.x, p.z)
 		placed.append(p)
-		var id: String = forced[placed.size() - 1] if placed.size() <= forced.size() else _pick_rock_type()
+		var id: String = forced[placed.size() - 1] if placed.size() <= forced.size() else _pick_rock_type(weights)
 		# rock.tscn sits on collision layer 2 so ground raycasts never land on rocks.
 		var rock: StaticBody3D = ROCK_SCENE.instantiate()
 		holder.add_child(rock)
 		rock.global_position = p
+		rock.set_meta("weights", weights)  # respawns keep the field's mix
 		_dress_rock(rock, id)
+		_settle_rock(rock)
 
 
 ## Sets a rock instance's type: its material file, size and a random turn.
@@ -760,10 +999,105 @@ func _dress_rock(rock: StaticBody3D, id: String) -> void:
 		mi.remove_meta("base_scale")
 
 
-func _ground_y(x: float, z: float) -> float:
-	var q := PhysicsRayQueryParameters3D.create(Vector3(x, 80, z), Vector3(x, -80, z), 1)
+## Half size of each camp prop's base (x, z) and how far it may tilt with the
+## slope. Props not listed (the floating labels) just keep their height above ground.
+const CAMP_FOOTPRINTS := {
+	"Crate": [Vector2(0.8, 0.55), 25.0],
+	"Terminal": [Vector2(0.45, 0.3), 12.0],
+	"Tent": [Vector2(1.2, 1.3), 20.0],
+	"DropPad": [Vector2(1.6, 1.6), 30.0],
+}
+
+
+## Camp props are authored for flat ground at y = 0.5. Rest each one on the
+## terrain under it, then put the drop pod target and spawn point on the ground.
+func _seat_camp() -> void:
+	var camp := get_parent().get_node_or_null("Camp")
+	if camp == null:
+		return
+	camp_skip.clear()
+	for c in camp.get_children():
+		if c is CollisionObject3D:
+			camp_skip.append((c as CollisionObject3D).get_rid())
+	for c in camp.get_children():
+		var n := c as Node3D
+		var lift := n.position.y - 0.5  # authored height of the node above its base
+		if CAMP_FOOTPRINTS.has(n.name):
+			var fp: Array = CAMP_FOOTPRINTS[n.name]
+			var t := _ground_fit(n.global_position, n.rotation.y, fp[0], camp_skip, fp[1])
+			n.global_transform = Transform3D(t.basis, t.origin + t.basis.y * lift)
+		else:
+			n.global_position.y = _ground_y(n.global_position.x, n.global_position.z, camp_skip) + lift
+	var pad := camp.get_node_or_null("DropPad") as Node3D
+	if pad:
+		_pad_basis = pad.global_transform.basis
+		_pad_pos = pad.global_position - _pad_basis.y * 0.03
+	_spawn_point.y = _ground_y(_spawn_point.x, _spawn_point.z, camp_skip) + 1.1
+	var sign := camp.get_node_or_null("SiteSign") as Label3D
+	if sign:
+		sign.text = "ROCKFARM INC.\nFIELD SITE 7"
+
+
+## Rests a rock on the slope under it (rock.tscn's mesh base sits at its origin).
+func _settle_rock(rock: StaticBody3D) -> void:
+	# Rocks are rounded, so mainly the middle of the underside touches the ground.
+	var r: float = float(rock.get_meta("radius")) * 0.45
+	var size := rock.scale.x
+	# Underside is half an ellipsoid: 0.6 wide and 0.45 tall per unit of size.
+	var t := _ground_fit(rock.global_position, 0.0, Vector2(r, r), [], 35.0, Vector2(0.6, 0.45) * size)
+	rock.global_transform = Transform3D(t.basis.scaled(Vector3.ONE * size), t.origin)
+
+
+## Returns a transform that rests a base of half size `half` on the terrain:
+## tilted to the slope under it (up to max_tilt degrees) and raised just enough
+## that none of its 25 sample points (a 5 x 5 grid) is buried. `yaw` keeps the facing.
+## `rounded` = (radius, height) for a rounded underside (rocks): ground may rise
+## under the edges by as much as the underside curves up there.
+func _ground_fit(center: Vector3, yaw: float, half: Vector2, skip: Array[RID] = [], max_tilt := 30.0, rounded := Vector2.ZERO) -> Transform3D:
+	var flat := Basis(Vector3.UP, yaw)
+	var pts: Array[Vector3] = []
+	for ix in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+		for iz in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+			var p := center + flat * Vector3(half.x * ix, 0.0, half.y * iz)
+			p.y = _ground_y(p.x, p.z, skip)
+			pts.append(p)
+	# Slope from the two diagonals of the footprint (corners are 0, 4, 20, 24).
+	var up := (pts[24] - pts[0]).cross(pts[20] - pts[4]).normalized()
+	if up.y < 0.0:
+		up = -up
+	var tilt := rad_to_deg(acos(clampf(up.y, -1.0, 1.0)))
+	if tilt > max_tilt:
+		up = Vector3.UP.slerp(up, max_tilt / tilt)
+	var x := (flat.x - up * flat.x.dot(up)).normalized()
+	var b := Basis(x, up, x.cross(up))
+	var origin := pts[12]
+	var buried := 0.0
+	for p in pts:
+		var curve := 0.0
+		if rounded.x > 0.0:
+			var d := minf((p - origin).slide(up).length() / rounded.x, 1.0)
+			curve = rounded.y * (1.0 - sqrt(1.0 - d * d))
+		buried = maxf(buried, (p - origin).dot(up) - curve)
+	origin.y += buried / up.y
+	return Transform3D(b, origin)
+
+
+## Height of the ground at x, z. Reads the Terrain3D height data directly, so it
+## works anywhere in the world (collision only exists near the player).
+func _ground_y(x: float, z: float, skip: Array[RID] = []) -> float:
+	if _world:
+		var hgt: float = _world.data.get_height(Vector3(x, 0, z))
+		if not is_nan(hgt):
+			return hgt
+	return _ray_ground_y(x, z, skip)
+
+
+func _ray_ground_y(x: float, z: float, skip: Array[RID] = []) -> float:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(x, 120, z), Vector3(x, -120, z), 1)
+	var ex: Array[RID] = skip.duplicate()
 	if player:
-		q.exclude = [player.get_rid()]
+		ex.append(player.get_rid())
+	q.exclude = ex
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	return hit.position.y if hit else 0.5
 
@@ -772,6 +1106,7 @@ func _setup_input() -> void:
 	var map := {
 		"interact": [KEY_E],
 		"mine": [KEY_F, MOUSE_BUTTON_LEFT],
+		"conveyor": [KEY_Q],
 		"eat": [KEY_1],
 		"drink": [KEY_2],
 		"crack": [KEY_3],
