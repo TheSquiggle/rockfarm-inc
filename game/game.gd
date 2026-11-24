@@ -1,5 +1,5 @@
 extends Node3D
-## Rockfarm Inc. game manager (world, rules, levels).
+## Rockfarm Inc. game manager (world, rules, levels). Loads its assets from files; nothing is generated at runtime.
 ##
 ## You are an unpaid intern sent to remote dig sites where Rockfarm Inc. found
 ## valuable stones. Mine rocks, pack them into the outbound cargo crate (which
@@ -7,6 +7,11 @@ extends Node3D
 ## and upgrades that arrive by drop pod. Three levels, each with one objective.
 
 const HudScript := preload("res://game/hud.gd")
+const ROCK_SCENE := preload("res://game/rocks/rock.tscn")
+const POD_SCENE := preload("res://game/pod.tscn")
+const CHIPS_SCENE := preload("res://game/chips.tscn")
+const ROCK_MATERIAL := "res://game/materials/rock_%s.tres"
+const SFX_FILE := "res://game/audio/%s.wav"
 
 ## Rock catalogue. "tier" = pickaxe level needed. "contraband" = cargo-rule reason (empty = allowed).
 const ROCKS := {
@@ -100,6 +105,7 @@ var _mine_timer := 0.0
 var _pod_timer := -1.0
 var _spawn_point := Vector3(0, 1.6, 5)
 var _pad_pos := Vector3(0, 0.5, -8)
+var _rock_mats := {}  # rock id -> Material loaded from res://game/materials
 
 
 func _ready() -> void:
@@ -115,7 +121,8 @@ func _ready() -> void:
 	hud.game = self
 	add_child(hud)
 	_sfx_setup()
-	_build_camp()
+	for id in ROCKS:
+		_rock_mats[id] = load(ROCK_MATERIAL % id)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	_load_level(0)
@@ -314,22 +321,8 @@ func _punch(n: Node3D) -> void:
 
 
 func _chips(pos: Vector3, color: Color) -> void:
-	var p := CPUParticles3D.new()
-	var m := BoxMesh.new()
-	m.size = Vector3.ONE * 0.12
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	m.material = mat
-	p.mesh = m
-	p.one_shot = true
-	p.amount = 10
-	p.lifetime = 0.6
-	p.explosiveness = 1.0
-	p.direction = Vector3.UP
-	p.spread = 70.0
-	p.initial_velocity_min = 2.5
-	p.initial_velocity_max = 5.0
-	p.gravity = Vector3(0, -14, 0)
+	var p: CPUParticles3D = CHIPS_SCENE.instantiate()
+	p.color = color
 	add_child(p)
 	p.global_position = pos
 	p.emitting = true
@@ -492,10 +485,9 @@ func _deliver_pod() -> void:
 	if pod and is_instance_valid(pod):
 		email("Rockfarm Logistics", "We added your new order to the pod at the drop zone.")
 		return
-	pod = _make_body(self, Vector3(1.2, 1.2, 1.2), _pad_pos + Vector3(0, 40, 0), Color(0.85, 0.85, 0.88), "pod")
-	pod.set_meta("radius", 0.6)
-	var stripe := _box(pod, Vector3(1.22, 0.25, 1.22), Vector3(0, 0.3, 0), Color(0.95, 0.45, 0.1))
-	stripe.position = Vector3(0, 0.3, 0)
+	pod = POD_SCENE.instantiate()
+	add_child(pod)
+	pod.global_position = _pad_pos + Vector3(0, 40, 0)
 	var tw := create_tween()
 	tw.tween_property(pod, "global_position", _pad_pos + Vector3(0, 0.6, 0), 1.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func(): _chips(_pad_pos + Vector3.UP * 0.3, Color(0.6, 0.55, 0.45)))
@@ -647,7 +639,7 @@ func _load_level(i: int) -> void:
 	if player:
 		player.global_position = _spawn_point
 		player.velocity = Vector3.ZERO
-	var site_label := get_node_or_null("Camp/SiteSign") as Label3D
+	var site_label := get_node_or_null("../Camp/SiteSign") as Label3D
 	if site_label:
 		site_label.text = "ROCKFARM INC.\n" + String(L.site).to_upper()
 
@@ -676,21 +668,15 @@ func _apply_look(L: Dictionary) -> void:
 		sun.light_energy = L.sun
 
 
-# ------------------------------------------------------------------ sound (synthesized in code, original)
+# ------------------------------------------------------------------ sound (files in res://game/audio)
 
 var _sfx: Dictionary = {}
 var _sfx_players: Array[AudioStreamPlayer] = []
 
 
 func _sfx_setup() -> void:
-	_sfx = {
-		"hit": _synth([[520.0, 0.05]], 0.6, 0.35),
-		"break": _synth([[300.0, 0.06], [180.0, 0.12]], 0.8, 0.5),
-		"ship": _synth([[660.0, 0.08], [880.0, 0.08], [1100.0, 0.14]], 0.0, 0.3),
-		"error": _synth([[150.0, 0.12], [120.0, 0.12]], 0.0, 0.3),
-		"win": _synth([[523.0, 0.12], [659.0, 0.12], [784.0, 0.12], [1046.0, 0.3]], 0.0, 0.3),
-		"click": _synth([[900.0, 0.03]], 0.0, 0.2),
-	}
+	for sound in ["hit", "break", "ship", "error", "win", "click"]:
+		_sfx[sound] = load(SFX_FILE % sound)
 	for i in 4:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -707,119 +693,7 @@ func sfx(sound: String) -> void:
 			return
 
 
-## Builds a short retro-style sound from [frequency, seconds] notes. noise = 0..1 mix.
-func _synth(notes: Array, noise: float, volume: float) -> AudioStreamWAV:
-	var rate := 22050
-	var data := PackedByteArray()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	for n in notes:
-		var freq: float = n[0]
-		var count := int(rate * float(n[1]))
-		for i in count:
-			var t := float(i) / rate
-			var env := 1.0 - float(i) / count
-			var sq := 1.0 if fmod(t * freq, 1.0) < 0.5 else -1.0
-			var v := lerpf(sq, rng.randf_range(-1.0, 1.0), noise) * env * volume
-			var s16 := int(clampf(v, -1.0, 1.0) * 32767.0)
-			data.append(s16 & 0xFF)
-			data.append((s16 >> 8) & 0xFF)
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = rate
-	w.data = data
-	return w
-
-# ------------------------------------------------------------------ world building
-
-func _build_camp() -> void:
-	var camp := Node3D.new()
-	camp.name = "Camp"
-	add_child(camp)
-
-	# Outbound crate.
-	var ship_body := _make_body(camp, Vector3(1.6, 1.0, 1.1), Vector3(3.5, 1.0, -3), Color(0.55, 0.38, 0.2), "ship")
-	ship_body.set_meta("radius", 0.8)
-	_box(ship_body, Vector3(1.64, 0.12, 1.14), Vector3(0, 0.25, 0), Color(0.35, 0.24, 0.12))
-	_label(ship_body, "OUTBOUND\n50 LB MAX", Vector3(0, 1.1, 0), Color(1, 0.85, 0.5))
-
-	# Supply terminal.
-	var shop := _make_body(camp, Vector3(0.9, 1.6, 0.6), Vector3(-3.5, 1.3, -3), Color(0.3, 0.32, 0.36), "shop")
-	shop.set_meta("radius", 0.5)
-	var screen := _box(shop, Vector3(0.7, 0.5, 0.05), Vector3(0, 0.35, 0.31), Color(0.1, 0.9, 0.5))
-	(screen.material_override as StandardMaterial3D).emission_enabled = true
-	(screen.material_override as StandardMaterial3D).emission = Color(0.1, 0.9, 0.5)
-	_label(shop, "SUPPLY TERMINAL", Vector3(0, 1.15, 0), Color(0.5, 1, 0.7))
-
-	# Drop zone pad (decor only).
-	var pad := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 1.6
-	cyl.bottom_radius = 1.6
-	cyl.height = 0.06
-	pad.mesh = cyl
-	pad.material_override = _mat(Color(0.95, 0.75, 0.1))
-	camp.add_child(pad)
-	pad.position = _pad_pos + Vector3(0, 0.03, 0)
-	_label(camp, "DROP ZONE", _pad_pos + Vector3(0, 2.2, 0), Color(1, 0.85, 0.2))
-
-	# Tent + sign.
-	var tent := MeshInstance3D.new()
-	var prism := PrismMesh.new()
-	prism.size = Vector3(2.4, 1.6, 2.6)
-	tent.mesh = prism
-	tent.material_override = _mat(Color(0.9, 0.45, 0.15))
-	camp.add_child(tent)
-	tent.position = Vector3(-4, 1.3, 3)
-	_label(camp, "ROCKFARM INC.\nFIELD SITE 7", Vector3(0, 3.2, -3), Color(1, 1, 1), 64).name = "SiteSign"
-
-
-func _make_body(parent: Node, size: Vector3, pos: Vector3, color: Color, kind: String) -> StaticBody3D:
-	var body := StaticBody3D.new()
-	parent.add_child(body)
-	body.position = pos
-	var shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = size
-	shape.shape = box
-	body.add_child(shape)
-	var mesh := _box(body, size, Vector3.ZERO, color)
-	mesh.name = "Mesh"
-	body.set_meta("kind", kind)
-	body.add_to_group("interactable")
-	return body
-
-
-func _box(parent: Node, size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var m := BoxMesh.new()
-	m.size = size
-	mi.mesh = m
-	mi.material_override = _mat(color)
-	parent.add_child(mi)
-	mi.position = pos
-	return mi
-
-
-func _label(parent: Node, text: String, pos: Vector3, color: Color, size := 40) -> Label3D:
-	var l := Label3D.new()
-	l.text = text
-	l.font_size = size
-	l.outline_size = 10
-	l.modulate = color
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.pixel_size = 0.006
-	parent.add_child(l)
-	l.position = pos
-	return l
-
-
-func _mat(color: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 0.85
-	return m
-
+# ------------------------------------------------------------------ world (camp is in main.tscn)
 
 func _pick_rock_type() -> String:
 	var weights: Dictionary = LEVELS[level].spawn
@@ -863,52 +737,27 @@ func _spawn_rocks() -> void:
 		p.y = _ground_y(p.x, p.z)
 		placed.append(p)
 		var id: String = forced[placed.size() - 1] if placed.size() <= forced.size() else _pick_rock_type()
-		var rock := StaticBody3D.new()
-		rock.collision_layer = 2  # rocks live on layer 2 so ground raycasts never land on them
+		# rock.tscn sits on collision layer 2 so ground raycasts never land on rocks.
+		var rock: StaticBody3D = ROCK_SCENE.instantiate()
 		holder.add_child(rock)
 		rock.global_position = p
-		var shape := CollisionShape3D.new()
-		shape.name = "Shape"
-		shape.shape = SphereShape3D.new()
-		rock.add_child(shape)
-		var mi := MeshInstance3D.new()
-		mi.name = "Mesh"
-		rock.add_child(mi)
-		rock.set_meta("kind", "rock")
-		rock.add_to_group("interactable")
 		_dress_rock(rock, id)
 
 
+## Sets a rock instance's type: its material file, size and a random turn.
 func _dress_rock(rock: StaticBody3D, id: String) -> void:
 	var def: Dictionary = ROCKS[id]
 	rock.set_meta("type", id)
 	rock.set_meta("hp", def.hits)
 	var s: float = def.size * _rng.randf_range(0.85, 1.25)
 	rock.set_meta("radius", s * 0.6)
-	var mesh := SphereMesh.new()
-	mesh.radial_segments = 7
-	mesh.rings = 4
-	mesh.radius = s * 0.6
-	mesh.height = s * 0.9
-	var mat := _mat(def.color)
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	if def.get("glow", false):
-		mat.emission_enabled = true
-		mat.emission = def.color
-		mat.emission_energy_multiplier = 1.4
-		mat.metallic = 0.4
-		mat.roughness = 0.2
-	mesh.material = mat
+	rock.scale = Vector3.ONE * s
 	var mi: MeshInstance3D = rock.get_node("Mesh")
-	mi.mesh = mesh
+	mi.material_override = _rock_mats[id]
 	mi.scale = Vector3(_rng.randf_range(0.8, 1.3), 1.0, _rng.randf_range(0.8, 1.3))
 	mi.rotation.y = _rng.randf() * TAU
-	mi.position.y = s * 0.35
 	if mi.has_meta("base_scale"):
 		mi.remove_meta("base_scale")
-	var shape: CollisionShape3D = rock.get_node("Shape")
-	(shape.shape as SphereShape3D).radius = s * 0.55
-	shape.position.y = s * 0.35
 
 
 func _ground_y(x: float, z: float) -> float:

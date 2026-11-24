@@ -1,0 +1,29 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Material" path="res://game/materials/pod.tres" id="1_pod"]
+[ext_resource type="Material" path="res://game/materials/pod_stripe.tres" id="2_stripe"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_pod"]
+size = Vector3(1.2, 1.2, 1.2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pod"]
+size = Vector3(1.2, 1.2, 1.2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_stripe"]
+size = Vector3(1.22, 0.25, 1.22)
+
+[node name="DropPod" type="StaticBody3D" groups=["interactable"]]
+metadata/kind = "pod"
+metadata/radius = 0.6
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+shape = SubResource("BoxShape3D_pod")
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+mesh = SubResource("BoxMesh_pod")
+surface_material_override/0 = ExtResource("1_pod")
+
+[node name="Stripe" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+mesh = SubResource("BoxMesh_stripe")
+surface_material_override/0 = ExtResource("2_stripe")

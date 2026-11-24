@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://b387aqv3p8f3y" path="res://character_body_3d.gd" id="1_ig7tw"]
 [ext_resource type="Script" uid="uid://c643n1hno3b74" path="res://camera_3d.gd" id="2_0xm2m"]
 [ext_resource type="Script" uid="uid://brly01emtpk4j" path="res://game/game.gd" id="3_h2yge"]
+[ext_resource type="PackedScene" path="res://game/camp.tscn" id="4_1bvp3"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ho7sl"]
 
@@ -89,3 +90,5 @@ environment = SubResource("Environment_5vw27")
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=937144736]
 transform = Transform3D(0.81915206, -0.43938506, 0.36868784, 0, 0.64278764, 0.76604444, -0.57357645, -0.62750685, 0.5265408, 0, 0, 0)
 shadow_enabled = true
+
+[node name="Camp" parent="." unique_id=1581272871 instance=ExtResource("4_1bvp3")]

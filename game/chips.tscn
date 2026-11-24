@@ -1,0 +1,20 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Material" path="res://game/materials/chip.tres" id="1_chip"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_chip"]
+material = ExtResource("1_chip")
+size = Vector3(0.12, 0.12, 0.12)
+
+[node name="Chips" type="CPUParticles3D"]
+emitting = false
+amount = 10
+lifetime = 0.6
+one_shot = true
+explosiveness = 1.0
+mesh = SubResource("BoxMesh_chip")
+direction = Vector3(0, 1, 0)
+spread = 70.0
+gravity = Vector3(0, -14, 0)
+initial_velocity_min = 2.5
+initial_velocity_max = 5.0
